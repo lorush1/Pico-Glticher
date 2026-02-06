@@ -1,0 +1,150 @@
+.program glitcher
+.side_set 1 opt
+
+public entry_point:
+.wrap_target
+    pull block
+    mov x, osr
+    pull block
+    mov y, osr
+
+    
+wait_trigger_low:
+    wait 0 pin 0
+wait_trigger_high:
+    wait 1 pin 0
+
+
+delay_loop:
+    jmp x-- delay_loop
+
+    
+glitch_start:
+    set pins, 0
+pulse_loop:
+    jmp y-- pulse_loop
+
+glitch_end:
+    set pins, 1
+    irq nowait 0
+.wrap
+
+
+
+
+.program glitcher_fine
+.side_set 1 opt
+
+public entry_point:
+.wrap_target
+    pull block
+    mov x, osr
+    pull block
+    out null, 32
+    pull block
+    mov y, osr
+
+   wait 0 pin 0
+    wait 1 pin 0
+
+delay_loop:
+    jmp x-- delay_loop
+
+    set pins, 0         side 0
+pulse_loop:
+    jmp y-- pulse_loop  side 0
+
+    set pins, 1         side 1
+    irq nowait 0
+.wrap
+
+
+.program glitcher_fast
+.side_set 1
+
+public entry_point:
+.wrap_target
+    pull block          side 1
+    mov x, osr          side 1
+    pull block          side 1
+    mov y, osr          side 1
+
+    wait 0 pin 0        side 1
+    wait 1 pin 0        side 1
+
+delay:
+    jmp x-- delay       side 1
+
+glitch:
+    nop                 side 0
+pulse:
+    jmp y-- pulse       side 0
+
+    nop                 side 1
+    irq nowait 0        side 1
+.wrap
+
+
+% c-sdk {
+#include "hardware/clocks.h"
+
+static inline void glitcher_program_init(PIO pio, uint sm, uint offset, 
+                                          uint glitch_pin, uint trigger_pin) {
+    pio_gpio_init(pio, glitch_pin);
+    pio_sm_set_consecutive_pindirs(pio, sm, glitch_pin, 1, true);
+    pio_gpio_init(pio, trigger_pin);
+    pio_sm_set_consecutive_pindirs(pio, sm, trigger_pin, 1, false);
+    pio_sm_config c = glitcher_program_get_default_config(offset);
+    sm_config_set_set_pins(&c, glitch_pin, 1);
+    sm_config_set_in_pins(&c, trigger_pin);
+    sm_config_set_clkdiv(&c, 1.0f);
+    pio_sm_init(pio, sm, offset, &c);
+    pio_sm_set_pins(pio, sm, 1);
+    pio_sm_set_enabled(pio, sm, true);
+}
+
+static inline void glitcher_fast_program_init(PIO pio, uint sm, uint offset,
+                                               uint glitch_pin, uint trigger_pin) {
+    pio_gpio_init(pio, glitch_pin);
+    pio_sm_set_consecutive_pindirs(pio, sm, glitch_pin, 1, true);
+    pio_gpio_init(pio, trigger_pin);
+    pio_sm_set_consecutive_pindirs(pio, sm, trigger_pin, 1, false);
+    pio_sm_config c = glitcher_fast_program_get_default_config(offset);
+    sm_config_set_sideset_pins(&c, glitch_pin);
+    sm_config_set_in_pins(&c, trigger_pin);
+    sm_config_set_clkdiv(&c, 1.0f);
+    pio_sm_init(pio, sm, offset, &c);
+    pio_sm_set_pins(pio, sm, 1);
+    pio_sm_set_enabled(pio, sm, true);
+}
+
+static inline void glitcher_arm(PIO pio, uint sm, uint32_t delay, uint32_t width) {
+    pio_sm_put(pio, sm, delay);
+    pio_sm_put(pio, sm, width);
+}
+
+static inline void glitcher_arm_blocking(PIO pio, uint sm, uint32_t delay, uint32_t width) {
+    pio_sm_put_blocking(pio, sm, delay);
+    pio_sm_put_blocking(pio, sm, width);
+}
+
+static inline bool glitcher_done(PIO pio) {
+    return pio_interrupt_get(pio, 0);
+}
+
+static inline void glitcher_clear_done(PIO pio) {
+    pio_interrupt_clear(pio, 0);
+}
+
+static inline void glitcher_wait_done(PIO pio) {
+    while (!pio_interrupt_get(pio, 0)) {
+        tight_loop_contents();
+    }
+    pio_interrupt_clear(pio, 0);
+}
+
+static inline float glitcher_get_cycle_ns(void) {
+    return 1e9f / (float)clock_get_hz(clk_sys);
+}
+
+%}
