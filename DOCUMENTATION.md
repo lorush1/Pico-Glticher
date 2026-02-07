@@ -173,6 +173,4 @@ safety and ethics
 
 only use on hardware you own or are authorized to test. crowbar draws high current; ensure traces and MOSFET can handle it. voltage glitching can damage devices. for research and learning. not for unauthorized use.
 
-license and credits
-
-MIT. see LICENSE. creds: lorush1.
+creds=> lorush1.
